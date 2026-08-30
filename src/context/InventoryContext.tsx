@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { Product, Shipment, StockMovement, GoogleUser, SyncInfo, ShipmentStatus } from '../types';
-import { INITIAL_PRODUCTS, INITIAL_SHIPMENTS, INITIAL_MOVEMENTS } from '../data/mockData';
+import { Product, Shipment, StockMovement, GoogleUser, SyncInfo, ShipmentStatus, Expense } from '../types';
+import { INITIAL_PRODUCTS, INITIAL_SHIPMENTS, INITIAL_MOVEMENTS, INITIAL_EXPENSES } from '../data/mockData';
 import { GoogleSheetsService } from '../services/googleSheets';
 
 interface InventoryContextType {
   products: Product[];
   shipments: Shipment[];
   movements: StockMovement[];
+  expenses: Expense[];
   categories: string[];
   user: GoogleUser | null;
   syncInfo: SyncInfo;
@@ -24,6 +25,11 @@ interface InventoryContextType {
   updateShipmentStatus: (id: string, newStatus: ShipmentStatus) => void;
   deleteShipment: (id: string) => void;
 
+  // Expense Actions (กำไร-ขาดทุน)
+  addExpense: (expense: Omit<Expense, 'id' | 'createdAt'>) => void;
+  updateExpense: (id: string, updates: Partial<Expense>) => void;
+  deleteExpense: (id: string) => void;
+
   // Category Actions
   addCategory: (categoryName: string) => void;
 
@@ -34,13 +40,14 @@ interface InventoryContextType {
 
   // Data helpers
   resetToSampleData: () => void;
-  exportDataAsCSV: (type: 'products' | 'shipments' | 'movements') => void;
+  exportDataAsCSV: (type: 'products' | 'shipments' | 'movements' | 'expenses' | 'profit_loss') => void;
 }
 
 const STORAGE_KEYS = {
   PRODUCTS: 'inv_products_v3',
   SHIPMENTS: 'inv_shipments_v3',
   MOVEMENTS: 'inv_movements_v3',
+  EXPENSES: 'inv_expenses_v1',
   USER: 'inv_google_user_v1',
   SYNC: 'inv_sync_info_v1',
   CATEGORIES: 'inv_categories_v3',
@@ -62,6 +69,11 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [movements, setMovements] = useState<StockMovement[]>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.MOVEMENTS);
     return saved ? JSON.parse(saved) : INITIAL_MOVEMENTS;
+  });
+
+  const [expenses, setExpenses] = useState<Expense[]>(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.EXPENSES);
+    return saved ? JSON.parse(saved) : INITIAL_EXPENSES;
   });
 
   const [categories, setCategories] = useState<string[]>(() => {
@@ -99,6 +111,10 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify(movements));
   }, [movements]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(expenses));
+  }, [expenses]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categories));
@@ -295,6 +311,26 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
     setShipments((prev) => prev.filter((s) => s.id !== id));
   };
 
+  // Expense Methods (บันทึกรายจ่าย & คำนวณกำไร-ขาดทุน)
+  const addExpense = (expenseData: Omit<Expense, 'id' | 'createdAt'>) => {
+    const newExpense: Expense = {
+      ...expenseData,
+      id: `exp-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    setExpenses((prev) => [newExpense, ...prev]);
+  };
+
+  const updateExpense = (id: string, updates: Partial<Expense>) => {
+    setExpenses((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, ...updates } : e))
+    );
+  };
+
+  const deleteExpense = (id: string) => {
+    setExpenses((prev) => prev.filter((e) => e.id !== id));
+  };
+
   const addCategory = (categoryName: string) => {
     const trimmed = categoryName.trim();
     if (trimmed && !categories.includes(trimmed)) {
@@ -422,10 +458,11 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
       setProducts(INITIAL_PRODUCTS);
       setShipments(INITIAL_SHIPMENTS);
       setMovements(INITIAL_MOVEMENTS);
+      setExpenses(INITIAL_EXPENSES);
     }
   };
 
-  const exportDataAsCSV = (type: 'products' | 'shipments' | 'movements') => {
+  const exportDataAsCSV = (type: 'products' | 'shipments' | 'movements' | 'expenses' | 'profit_loss') => {
     let csvContent = '\uFEFF'; // UTF-8 BOM for Excel Thai language support
 
     if (type === 'products') {
@@ -437,6 +474,60 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
       csvContent += 'เลขที่จัดส่ง,เลขที่คำสั่งซื้อ,ชื่อลูกค้า,เบอร์โทร,วันที่ส่ง,จำนวนรวม,ยอดเงินรวม,ขนส่ง,เลขพัสดุ,สถานะ,ตัดสต็อกแล้ว,ที่อยู่\n';
       shipments.forEach((s) => {
         csvContent += `"${s.shipmentNumber}","${s.orderNumber || ''}","${s.customerName}","${s.customerPhone || ''}","${s.shippingDate}",${s.totalQuantity},${s.totalAmount},"${s.carrier}","${s.trackingNumber || ''}","${s.status}","${s.isStockDeducted ? 'ใช่' : 'ไม่ใช่'}","${(s.shippingAddress || '').replace(/"/g, '""')}"\n`;
+      });
+    } else if (type === 'expenses') {
+      csvContent += 'รหัสค่าใช้จ่าย,วันที่,หมวดหมู่,รายการค่าใช้จ่าย,จำนวนเงิน (บาท),ผู้บันทึก,หมายเหตุ\n';
+      expenses.forEach((e) => {
+        const catMap: Record<string, string> = {
+          shipping: 'ค่าขนส่งสินค้า',
+          packaging: 'ค่ากล่อง/แพ็คเกจ',
+          marketing: 'ค่าโฆษณา/การตลาด',
+          operational: 'ค่าบริหารจัดการ',
+          other: 'ค่าใช้จ่ายอื่นๆ',
+        };
+        csvContent += `"${e.id}","${e.date}","${catMap[e.category] || e.category}","${e.title.replace(/"/g, '""')}",${e.amount},"${e.recordedBy}","${(e.notes || '').replace(/"/g, '""')}"\n`;
+      });
+    } else if (type === 'profit_loss') {
+      // Calculate financial summary
+      const totalRevenue = shipments
+        .filter((s) => s.status !== 'cancelled')
+        .reduce((sum, s) => sum + s.totalAmount, 0);
+
+      // Cost of goods sold
+      let totalCogs = 0;
+      shipments
+        .filter((s) => s.status !== 'cancelled')
+        .forEach((s) => {
+          s.items.forEach((item) => {
+            const prod = products.find((p) => p.id === item.productId || p.sku === item.sku);
+            const cost = prod ? prod.costPrice : 0;
+            totalCogs += cost * item.quantity;
+          });
+        });
+
+      const grossProfit = totalRevenue - totalCogs;
+      const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+      const netProfit = grossProfit - totalExpenses;
+
+      csvContent += 'รายงานงบกำไร-ขาดทุน (P&L Financial Statement)\n';
+      csvContent += `วันที่ออกรายงาน,${new Date().toLocaleDateString('th-TH')}\n\n`;
+      csvContent += 'หมวดหมู่ทางการเงิน,จำนวนเงิน (บาท),สัดส่วน (%)\n';
+      csvContent += `รายได้จากการขาย (Total Revenue),${totalRevenue},100%\n`;
+      csvContent += `ต้นทุนสินค้าที่ขาย (COGS),${totalCogs},${totalRevenue > 0 ? ((totalCogs / totalRevenue) * 100).toFixed(1) : 0}%\n`;
+      csvContent += `กำไรขั้นต้น (Gross Profit),${grossProfit},${totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100).toFixed(1) : 0}%\n`;
+      csvContent += `ค่าใช้จ่ายในการดำเนินงาน (Expenses),${totalExpenses},${totalRevenue > 0 ? ((totalExpenses / totalRevenue) * 100).toFixed(1) : 0}%\n`;
+      csvContent += `กำไรสุทธิ (Net Profit / Loss),${netProfit},${totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : 0}%\n\n`;
+
+      csvContent += 'รายละเอียดรายได้ตามใบส่งสินค้า:\n';
+      csvContent += 'เลขที่ใบส่ง,วันที่,ลูกค้า,ยอดขาย,ต้นทุนสินค้า,กำไรขั้นต้น\n';
+      shipments.filter((s) => s.status !== 'cancelled').forEach((s) => {
+        let orderCost = 0;
+        s.items.forEach((it) => {
+          const prod = products.find((p) => p.id === it.productId || p.sku === it.sku);
+          orderCost += (prod?.costPrice || 0) * it.quantity;
+        });
+        const orderProfit = s.totalAmount - orderCost;
+        csvContent += `"${s.shipmentNumber}","${s.shippingDate}","${s.customerName}",${s.totalAmount},${orderCost},${orderProfit}\n`;
       });
     } else {
       csvContent += 'รหัสรายการ,วันที่,ประเภท,รหัสสินค้า,SKU,ชื่อสินค้า,จำนวนเปลี่ยนแปลง,คงเหลือหลังทำรายการ,เหตุผล,ผู้บันทึก\n';
@@ -461,6 +552,7 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
         products,
         shipments,
         movements,
+        expenses,
         categories,
         user,
         syncInfo,
@@ -473,6 +565,9 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
         updateShipment,
         updateShipmentStatus,
         deleteShipment,
+        addExpense,
+        updateExpense,
+        deleteExpense,
         addCategory,
         loginWithGoogle,
         logoutGoogle,

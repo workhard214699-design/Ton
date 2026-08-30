@@ -25,7 +25,7 @@ import { ShipmentModal } from './modals/ShipmentModal';
 import { ShippingSlipModal } from './modals/ShippingSlipModal';
 
 export const ShipmentManager: React.FC = () => {
-  const { shipments, updateShipmentStatus, deleteShipment, exportDataAsCSV } = useInventory();
+  const { products, shipments, updateShipmentStatus, deleteShipment, exportDataAsCSV } = useInventory();
 
   // Date filters
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -89,6 +89,13 @@ export const ShipmentManager: React.FC = () => {
   const totalItemsShipped = filteredShipments.reduce((sum, s) => sum + s.totalQuantity, 0);
   const totalOrdersCount = filteredShipments.length;
   const totalShippedAmount = filteredShipments.reduce((sum, s) => sum + s.totalAmount, 0);
+  const totalShippedCost = filteredShipments.reduce((sum, s) => {
+    return sum + s.items.reduce((itemSum, it) => {
+      const prod = products.find((p) => p.id === it.productId || p.sku === it.sku);
+      return itemSum + (prod?.costPrice || 0) * it.quantity;
+    }, 0);
+  }, 0);
+  const totalShippedProfit = totalShippedAmount - totalShippedCost;
   const preparingCount = filteredShipments.filter((s) => s.status === 'preparing' || s.status === 'pending').length;
   const completedCount = filteredShipments.filter((s) => s.status === 'shipped' || s.status === 'delivered').length;
 
@@ -283,25 +290,30 @@ export const ShipmentManager: React.FC = () => {
             <Truck className="w-4 h-4 text-blue-600" />
           </div>
           <p className="text-2xl font-black text-slate-900">{totalOrdersCount}</p>
-          <p className="text-xs text-slate-500 mt-1">ยอดรวม {totalShippedAmount.toLocaleString()} ฿</p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between text-amber-600 mb-1">
-            <span className="text-xs font-semibold">กำลังจัดเตรียม</span>
-            <Clock className="w-4 h-4" />
-          </div>
-          <p className="text-2xl font-black text-amber-600">{preparingCount}</p>
-          <p className="text-xs text-slate-500 mt-1">รอส่งออกขนส่ง</p>
+          <p className="text-xs text-slate-500 mt-1">ยอดขายรวม {totalShippedAmount.toLocaleString()} ฿</p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-emerald-600 mb-1">
-            <span className="text-xs font-semibold">ส่งออกสำเร็จ</span>
-            <CheckCircle2 className="w-4 h-4" />
+            <span className="text-xs font-semibold">กำไรขั้นต้นรวม</span>
+            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+              {totalShippedAmount > 0 ? ((totalShippedProfit / totalShippedAmount) * 100).toFixed(1) : 0}%
+            </span>
           </div>
-          <p className="text-2xl font-black text-emerald-600">{completedCount}</p>
-          <p className="text-xs text-slate-500 mt-1">ตัดสต็อกเรียบร้อย</p>
+          <p className="text-2xl font-black text-emerald-600">+{totalShippedProfit.toLocaleString()} ฿</p>
+          <p className="text-xs text-slate-500 mt-1">ทุน {totalShippedCost.toLocaleString()} ฿</p>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between text-slate-700 mb-1">
+            <span className="text-xs font-semibold">สถานะการส่ง</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-xl font-bold text-slate-900">
+            <span className="text-emerald-600">{completedCount} สำเร็จ</span>{' '}
+            <span className="text-xs font-normal text-slate-400">/ {preparingCount} เตรียมส่ง</span>
+          </p>
+          <p className="text-xs text-slate-500 mt-1">ตัดสต็อกเรียบร้อยแล้ว</p>
         </div>
       </div>
 
@@ -380,14 +392,31 @@ export const ShipmentManager: React.FC = () => {
 
                 {/* Items Breakdown */}
                 <div className="md:col-span-2 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase">
-                      รายการสินค้าที่ต้องส่ง ({shipment.totalQuantity} ชิ้น)
-                    </span>
-                    <span className="font-bold text-blue-700 text-sm">
-                      ยอดรวม: {shipment.totalAmount.toLocaleString()} ฿
-                    </span>
-                  </div>
+                  {(() => {
+                    let cardCost = 0;
+                    shipment.items.forEach((it) => {
+                      const p = products.find((prod) => prod.id === it.productId || prod.sku === it.sku);
+                      cardCost += (p?.costPrice || 0) * it.quantity;
+                    });
+                    const cardProfit = shipment.totalAmount - cardCost;
+                    const cardMargin = shipment.totalAmount > 0 ? (cardProfit / shipment.totalAmount) * 100 : 0;
+
+                    return (
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-400 uppercase">
+                          รายการสินค้าที่ต้องส่ง ({shipment.totalQuantity} ชิ้น)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                            กำไร +{cardProfit.toLocaleString()} ฿ ({cardMargin.toFixed(0)}%)
+                          </span>
+                          <span className="font-bold text-blue-700 text-sm">
+                            ยอดรวม: {shipment.totalAmount.toLocaleString()} ฿
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 space-y-1.5">
                     {shipment.items.map((item, idx) => (

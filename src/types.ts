@@ -45,6 +45,24 @@ export interface Shipment {
 
 export type MovementType = 'in' | 'out' | 'adjust' | 'shipment';
 
+export type ExpenseCategory = 'marketing' | 'shipping' | 'packaging' | 'operational' | 'other';
+
+export type AdPlatform = 'tiktok' | 'facebook' | 'google' | 'line' | 'shopee' | 'lazada' | 'other';
+
+export interface Expense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  category: ExpenseCategory;
+  title: string;
+  amount: number;
+  adPlatform?: AdPlatform;
+  adCampaign?: string;
+  notes?: string;
+  recordedBy: string;
+  referenceId?: string; // e.g. shipmentId or receipt
+  createdAt?: string;
+}
+
 export interface StockMovement {
   id: string;
   date: string;

@@ -1,4 +1,4 @@
-import { Product, Shipment, StockMovement } from '../types';
+import { Product, Shipment, StockMovement, Expense } from '../types';
 
 export const DEFAULT_CATEGORIES = [
   'ยาลดน้ำหนัก',
@@ -169,4 +169,70 @@ export const INITIAL_MOVEMENTS: StockMovement[] = [
     recordedBy: 'ระบบอัตโนมัติ',
   },
 ];
+
+export const INITIAL_EXPENSES: Expense[] = [
+  {
+    id: 'exp-001',
+    date: formatDate(today),
+    category: 'marketing',
+    title: 'ยิงแอด TikTok Ads - แคมเปญกระตุ้นยอดขายยาลดผอมไว',
+    amount: 500,
+    adPlatform: 'tiktok',
+    adCampaign: 'TikTok_Slim_Fast_Conversion_Q3',
+    notes: 'เน้นกลุ่มเป้าหมายผู้หญิง 22-45 ปี',
+    recordedBy: 'ฝ่ายการตลาด',
+  },
+  {
+    id: 'exp-002',
+    date: formatDate(today),
+    category: 'marketing',
+    title: 'ยิงแอด Facebook / IG Ads - แคมเปญยาลดสูตรสมุนไพรพรีเมียม',
+    amount: 350,
+    adPlatform: 'facebook',
+    adCampaign: 'FB_Detox_Reels_Feed',
+    notes: 'ยิงวิดีโอรีวิวลูกค้า รีทาร์เก็ตติ้ง',
+    recordedBy: 'ฝ่ายการตลาด',
+  },
+  {
+    id: 'exp-003',
+    date: formatDate(today),
+    category: 'packaging',
+    title: 'กล่องพัสดุ เบอร์ 00 และบับเบิ้ลกันกระแทก 100 ชุด',
+    amount: 350,
+    notes: 'สั่งซื้อกล่องแพ็คของล่วงหน้าสำหรับออเดอร์ยาลด',
+    recordedBy: 'ผู้จัดการคลัง',
+  },
+  {
+    id: 'exp-004',
+    date: formatDate(today),
+    category: 'shipping',
+    title: 'ค่าบริการขนส่ง Flash Express (ออเดอร์ SH-2026-0001)',
+    amount: 50,
+    notes: 'ค่าส่งพัสดุปลายทาง กทม.',
+    recordedBy: 'ฝ่ายจัดส่ง',
+    referenceId: 'ship-101',
+  },
+  {
+    id: 'exp-005',
+    date: formatDate(today),
+    category: 'shipping',
+    title: 'ค่าบริการขนส่ง Kerry Express (ออเดอร์ SH-2026-0002)',
+    amount: 70,
+    notes: 'ค่าส่งพัสดุปลายทาง เชียงใหม่',
+    recordedBy: 'ฝ่ายจัดส่ง',
+    referenceId: 'ship-102',
+  },
+  {
+    id: 'exp-006',
+    date: formatDate(yesterday),
+    category: 'marketing',
+    title: 'ยิงแอด Line OA & Line Ads บรอดแคสต์โปรยาลด',
+    amount: 300,
+    adPlatform: 'line',
+    adCampaign: 'Line_Broadcast_FlashSale',
+    notes: 'ส่งข้อความบรอดแคสต์ลูกค้าเก่า',
+    recordedBy: 'ฝ่ายการตลาด',
+  },
+];
+
 

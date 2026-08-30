@@ -370,8 +370,9 @@ export const StockReports: React.FC = () => {
                 <th className="p-3 text-center">คงเหลือ (หน่วย)</th>
                 <th className="p-3 text-right">ราคาทุน</th>
                 <th className="p-3 text-right">ราคาขาย</th>
+                <th className="p-3 text-right text-emerald-700">กำไร/หน่วย</th>
                 <th className="p-3 text-right">มูลค่าทุนรวม</th>
-                <th className="p-3 text-right">มูลค่าขายรวม</th>
+                <th className="p-3 text-right text-blue-700">กำไรคาดการณ์รวม</th>
                 <th className="p-3 text-center">สถานะ</th>
               </tr>
             </thead>
@@ -381,6 +382,8 @@ export const StockReports: React.FC = () => {
                 const isLowStock = p.stockQuantity > 0 && p.stockQuantity <= p.minStockThreshold;
                 const lineCostTotal = p.stockQuantity * p.costPrice;
                 const lineRetailTotal = p.stockQuantity * p.sellingPrice;
+                const unitProfit = p.sellingPrice - p.costPrice;
+                const totalLineProfit = unitProfit * p.stockQuantity;
 
                 return (
                   <tr key={p.id} className="hover:bg-slate-50/80 transition">
@@ -397,11 +400,12 @@ export const StockReports: React.FC = () => {
                     </td>
                     <td className="p-3 text-right text-slate-600">{p.costPrice.toLocaleString()} ฿</td>
                     <td className="p-3 text-right font-bold text-slate-900">{p.sellingPrice.toLocaleString()} ฿</td>
-                    <td className="p-3 text-right font-bold text-blue-700">
+                    <td className="p-3 text-right font-bold text-emerald-600">+{unitProfit.toLocaleString()} ฿</td>
+                    <td className="p-3 text-right font-bold text-slate-700">
                       {lineCostTotal.toLocaleString()} ฿
                     </td>
-                    <td className="p-3 text-right font-bold text-emerald-700">
-                      {lineRetailTotal.toLocaleString()} ฿
+                    <td className="p-3 text-right font-black text-blue-700">
+                      +{totalLineProfit.toLocaleString()} ฿
                     </td>
                     <td className="p-3 text-center">
                       {isOutOfStock ? (
@@ -430,12 +434,12 @@ export const StockReports: React.FC = () => {
                 <td className="p-3 text-center text-sm font-black text-slate-900">
                   {filteredProducts.reduce((sum, p) => sum + p.stockQuantity, 0).toLocaleString()} ชิ้น
                 </td>
-                <td colSpan={2}></td>
-                <td className="p-3 text-right text-sm font-black text-blue-700">
+                <td colSpan={3}></td>
+                <td className="p-3 text-right text-sm font-bold text-slate-700">
                   {filteredProducts.reduce((sum, p) => sum + p.stockQuantity * p.costPrice, 0).toLocaleString()} ฿
                 </td>
-                <td className="p-3 text-right text-sm font-black text-emerald-700">
-                  {filteredProducts.reduce((sum, p) => sum + p.stockQuantity * p.sellingPrice, 0).toLocaleString()} ฿
+                <td className="p-3 text-right text-sm font-black text-blue-700">
+                  +{filteredProducts.reduce((sum, p) => sum + (p.sellingPrice - p.costPrice) * p.stockQuantity, 0).toLocaleString()} ฿
                 </td>
                 <td></td>
               </tr>

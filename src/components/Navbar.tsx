@@ -3,6 +3,7 @@ import {
   Package, 
   Truck, 
   BarChart3, 
+  TrendingUp,
   History, 
   RefreshCw, 
   FileSpreadsheet, 
@@ -15,13 +16,14 @@ import {
   Menu,
   X,
   Sparkles,
-  Download
+  Download,
+  DollarSign
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 
 interface NavbarProps {
-  activeTab: 'inventory' | 'shipments' | 'reports' | 'history';
-  setActiveTab: (tab: 'inventory' | 'shipments' | 'reports' | 'history') => void;
+  activeTab: 'inventory' | 'shipments' | 'reports' | 'profit_loss' | 'history';
+  setActiveTab: (tab: 'inventory' | 'shipments' | 'reports' | 'profit_loss' | 'history') => void;
   onOpenSyncModal: () => void;
 }
 
@@ -34,6 +36,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
     { id: 'inventory' as const, label: 'สต็อกสินค้า', icon: Package, badge: null },
     { id: 'shipments' as const, label: 'วันส่งสินค้า / รายการส่ง', icon: Truck, badge: null },
     { id: 'reports' as const, label: 'รายงานสินค้าคงเหลือ', icon: BarChart3, badge: null },
+    { id: 'profit_loss' as const, label: 'กำไร-ขาดทุน (P&L)', icon: TrendingUp, badge: null },
     { id: 'history' as const, label: 'ประวัติเคลื่อนไหว', icon: History, badge: null },
   ];
 

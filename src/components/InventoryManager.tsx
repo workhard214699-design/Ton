@@ -388,13 +388,14 @@ export const InventoryManager: React.FC = () => {
                     <div>
                       <span className="text-slate-500 block text-[10px]">ราคาขาย</span>
                       <span className="font-bold text-slate-800 text-sm">{p.sellingPrice.toLocaleString()} ฿</span>
-                      <span className="text-[10px] text-slate-400 block">ทุน: {p.costPrice.toLocaleString()} ฿</span>
+                      <span className="text-[10px] text-emerald-600 font-semibold block">กำไร/ชิ้น: +{(p.sellingPrice - p.costPrice).toLocaleString()} ฿</span>
                     </div>
                     <div className="text-right">
                       <span className="text-slate-500 block text-[10px]">มูลค่ารวม (ทุน)</span>
                       <span className="font-bold text-blue-700 text-sm">
                         {(p.stockQuantity * p.costPrice).toLocaleString()} ฿
                       </span>
+                      <span className="text-[10px] text-slate-400 block">ทุน: {p.costPrice.toLocaleString()} ฿/ชิ้น</span>
                     </div>
                   </div>
                 </div>
@@ -441,6 +442,7 @@ export const InventoryManager: React.FC = () => {
                   <th className="p-3">หมวดหมู่</th>
                   <th className="p-3 text-right">ราคาทุน</th>
                   <th className="p-3 text-right">ราคาขาย</th>
+                  <th className="p-3 text-right text-emerald-700">กำไร/ชิ้น</th>
                   <th className="p-3 text-center">คงเหลือ</th>
                   <th className="p-3 text-center">สถานะ</th>
                   <th className="p-3 text-right">มูลค่ารวม</th>
@@ -451,6 +453,7 @@ export const InventoryManager: React.FC = () => {
                 {filteredProducts.map((p) => {
                   const isOutOfStock = p.stockQuantity === 0;
                   const isLowStock = p.stockQuantity > 0 && p.stockQuantity <= p.minStockThreshold;
+                  const unitProfit = p.sellingPrice - p.costPrice;
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/80 transition">
@@ -461,6 +464,7 @@ export const InventoryManager: React.FC = () => {
                       <td className="p-3 text-slate-600">{p.category}</td>
                       <td className="p-3 text-right text-slate-600">{p.costPrice.toLocaleString()} ฿</td>
                       <td className="p-3 text-right font-bold text-slate-900">{p.sellingPrice.toLocaleString()} ฿</td>
+                      <td className="p-3 text-right font-bold text-emerald-600">+{unitProfit.toLocaleString()} ฿</td>
                       <td className="p-3 text-center font-bold text-sm">
                         <span className={isOutOfStock ? 'text-rose-600' : isLowStock ? 'text-amber-600' : 'text-slate-900'}>
                           {p.stockQuantity}

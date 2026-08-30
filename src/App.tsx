@@ -3,6 +3,7 @@ import {
   Package, 
   Truck, 
   BarChart3, 
+  TrendingUp,
   History, 
   FileSpreadsheet, 
   RefreshCw, 
@@ -14,11 +15,12 @@ import { Navbar } from './components/Navbar';
 import { InventoryManager } from './components/InventoryManager';
 import { ShipmentManager } from './components/ShipmentManager';
 import { StockReports } from './components/StockReports';
+import { ProfitLossReport } from './components/ProfitLossReport';
 import { StockMovementHistory } from './components/StockMovementHistory';
 import { GoogleSyncModal } from './components/modals/GoogleSyncModal';
 
 const MainAppContent: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'inventory' | 'shipments' | 'reports' | 'history'>('inventory');
+  const [activeTab, setActiveTab] = useState<'inventory' | 'shipments' | 'reports' | 'profit_loss' | 'history'>('inventory');
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const { user, syncInfo } = useInventory();
 
@@ -67,15 +69,17 @@ const MainAppContent: React.FC = () => {
         {activeTab === 'inventory' && <InventoryManager />}
         {activeTab === 'shipments' && <ShipmentManager />}
         {activeTab === 'reports' && <StockReports />}
+        {activeTab === 'profit_loss' && <ProfitLossReport />}
         {activeTab === 'history' && <StockMovementHistory />}
       </main>
 
       {/* Mobile Fixed Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around shadow-lg print:hidden">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-lg print:hidden">
         {[
           { id: 'inventory' as const, label: 'สต็อกสินค้า', icon: Package },
           { id: 'shipments' as const, label: 'วันส่งของ', icon: Truck },
           { id: 'reports' as const, label: 'รายงานคงเหลือ', icon: BarChart3 },
+          { id: 'profit_loss' as const, label: 'กำไร-ขาดทุน', icon: TrendingUp },
           { id: 'history' as const, label: 'ประวัติ', icon: History },
         ].map((tab) => {
           const Icon = tab.icon;
@@ -84,12 +88,12 @@ const MainAppContent: React.FC = () => {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex flex-col items-center justify-center py-1 px-2 rounded-xl transition ${
+              className={`flex flex-col items-center justify-center py-1 px-1.5 rounded-xl transition ${
                 isActive ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5px]' : 'stroke-2'}`} />
-              <span className="text-[10px] mt-0.5">{tab.label}</span>
+              <span className="text-[9px] sm:text-[10px] mt-0.5 whitespace-nowrap">{tab.label}</span>
             </button>
           );
         })}
