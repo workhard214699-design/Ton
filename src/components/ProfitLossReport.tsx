@@ -1429,9 +1429,9 @@ export const ProfitLossReport: React.FC = () => {
                 <tr>
                   <th className="py-3 px-4">เลขที่จัดส่ง</th>
                   <th className="py-3 px-3">วันที่</th>
-                  <th className="py-3 px-4">ผู้รับสินค้า</th>
+                  <th className="py-3 px-4">ผู้รับ / ช่องทาง</th>
                   <th className="py-3 px-3 text-center">จำนวนชิ้น</th>
-                  <th className="py-3 px-3 text-right font-bold text-slate-900">ยอดขาย</th>
+                  <th className="py-3 px-3 text-right font-bold text-slate-900">ค่าสินค้า + รวมส่ง</th>
                   <th className="py-3 px-3 text-right text-amber-700 font-bold">ต้นทุนสินค้า</th>
                   <th className="py-3 px-4 text-right text-emerald-700 font-black">กำไรของออเดอร์</th>
                   <th className="py-3 px-3 text-center font-bold">Margin %</th>
@@ -1453,6 +1453,8 @@ export const ProfitLossReport: React.FC = () => {
                     });
                     const orderGrossProfit = s.totalAmount - orderCost;
                     const orderMargin = s.totalAmount > 0 ? (orderGrossProfit / s.totalAmount) * 100 : 0;
+                    const shipFee = s.shippingFee || 0;
+                    const prodAmount = s.productAmount !== undefined ? s.productAmount : s.items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
 
                     return (
                       <tr key={s.id} className="hover:bg-slate-50/60 transition">
@@ -1467,13 +1469,17 @@ export const ProfitLossReport: React.FC = () => {
                           })}
                         </td>
                         <td className="py-3 px-4 font-semibold text-slate-800">
-                          {s.customerName}
+                          <div>{s.customerName}</div>
+                          {s.carrier && <span className="text-[10px] text-slate-400 font-normal">{s.carrier}</span>}
                         </td>
                         <td className="py-3 px-3 text-center font-bold text-slate-800">
                           <span className="bg-slate-100 px-2 py-0.5 rounded-md">{s.totalQuantity}</span>
                         </td>
-                        <td className="py-3 px-3 text-right font-bold text-slate-900">
-                          {s.totalAmount.toLocaleString()} ฿
+                        <td className="py-3 px-3 text-right">
+                          <div className="font-bold text-slate-900">{s.totalAmount.toLocaleString()} ฿</div>
+                          <div className="text-[10px] text-slate-400">
+                            {prodAmount.toLocaleString()}฿ {shipFee > 0 ? `+ ค่าส่ง ${shipFee}฿` : '(รวมส่ง)'}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-right font-bold text-amber-600">
                           {orderCost.toLocaleString()} ฿

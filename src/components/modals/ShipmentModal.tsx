@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, Truck, AlertCircle, Save, CheckCircle2, ChevronDown, ChevronUp, Zap, Sparkles } from 'lucide-react';
+import { X, Plus, Trash2, Truck, AlertCircle, Save, CheckCircle2, ChevronDown, ChevronUp, Zap, Sparkles, Tag, DollarSign, Package } from 'lucide-react';
 import { Shipment, ShipmentItem, ShipmentStatus } from '../../types';
 import { useInventory } from '../../context/InventoryContext';
-import { DEFAULT_CARRIERS } from '../../data/mockData';
 
 interface ShipmentModalProps {
   isOpen: boolean;
@@ -17,6 +16,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
   const [carrier, setCarrier] = useState<string>('J&T Express');
   const [selectedProductId, setSelectedProductId] = useState('');
   const [quantity, setQuantity] = useState<number>(1);
+  const [boxCount, setBoxCount] = useState<number>(1);
   const [orderNumber, setOrderNumber] = useState('');
   const [isStockDeducted, setIsStockDeducted] = useState(true);
   const [status, setStatus] = useState<ShipmentStatus>('shipped');
@@ -45,6 +45,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
       setShippingAddress(shipmentToEdit.shippingAddress || '');
       setTrackingNumber(shipmentToEdit.trackingNumber || '');
       setNotes(shipmentToEdit.notes || '');
+      setBoxCount(shipmentToEdit.boxCount !== undefined ? shipmentToEdit.boxCount : 1);
       setSelectedItems(shipmentToEdit.items || []);
       if (shipmentToEdit.items && shipmentToEdit.items.length > 0) {
         setSelectedProductId(shipmentToEdit.items[0].productId);
@@ -65,6 +66,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
       setTrackingNumber('');
       setNotes('');
       setQuantity(1);
+      setBoxCount(1); // ค่าเริ่มต้น 1 กล่อง
       setShowOptionalDetails(false);
       if (products.length > 0) {
         setSelectedProductId(products[0].id);
@@ -124,11 +126,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
     }
   };
 
-  const totalQuantity = selectedItems.reduce((sum, item) => sum + item.quantity, quantity);
-  const totalAmount = selectedItems.reduce(
-    (sum, item) => sum + item.quantity * item.unitPrice,
-    currentProd ? quantity * (currentProd.sellingPrice || 0) : 0
-  );
+  const productSubtotal = currentProd ? quantity * (currentProd.sellingPrice || 0) : 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,30 +146,26 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
       return;
     }
 
-    // Build final items array
-    const finalItems: ShipmentItem[] =
-      selectedItems.length > 0
-        ? selectedItems.map((it) => ({
-            ...it,
-            quantity: it.productId === selectedProductId ? quantity : it.quantity,
-          }))
-        : [
-            {
-              productId: currentProd.id,
-              sku: currentProd.sku,
-              productName: currentProd.name,
-              quantity: quantity,
-              unit: currentProd.unit || 'ชิ้น',
-              unitPrice: currentProd.sellingPrice || 0,
-            },
-          ];
+    const finalBoxCount = Math.max(1, boxCount);
 
-    const finalTotalQty = finalItems.reduce((sum, it) => sum + it.quantity, 0);
-    const finalTotalAmount = finalItems.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
+    // Build final items array
+    const finalItems: ShipmentItem[] = [
+      {
+        productId: currentProd.id,
+        sku: currentProd.sku,
+        productName: currentProd.name,
+        quantity: quantity,
+        unit: currentProd.unit || 'ชิ้น',
+        unitPrice: currentProd.sellingPrice || 0,
+      },
+    ];
+
+    const finalTotalQty = quantity;
+    const finalProductAmount = productSubtotal;
 
     // Auto-generate customer name if left blank
     const finalCustomerName =
-      customerName.trim() || `ออเดอร์ ${carrier} (${finalTotalQty} ชิ้น)`;
+      customerName.trim() || `ออเดอร์ ${carrier} (${finalTotalQty} ชิ้น / ${finalBoxCount} กล่อง)`;
 
     if (shipmentToEdit) {
       updateShipment(shipmentToEdit.id, {
@@ -186,7 +180,10 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
         notes: notes.trim() || undefined,
         items: finalItems,
         totalQuantity: finalTotalQty,
-        totalAmount: finalTotalAmount,
+        boxCount: finalBoxCount,
+        productAmount: finalProductAmount,
+        shippingFee: 0,
+        totalAmount: finalProductAmount,
       });
     } else {
       addShipment({
@@ -202,7 +199,10 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
         notes: notes.trim() || undefined,
         items: finalItems,
         totalQuantity: finalTotalQty,
-        totalAmount: finalTotalAmount,
+        boxCount: finalBoxCount,
+        productAmount: finalProductAmount,
+        shippingFee: 0,
+        totalAmount: finalProductAmount,
       });
     }
 
@@ -220,13 +220,13 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
             </div>
             <div>
               <h3 className="text-base font-bold text-white flex items-center gap-1.5">
-                <span>{shipmentToEdit ? 'แก้ไขรายการส่งสินค้า' : 'บันทึกส่งสินค้าด่วน'}</span>
+                <span>{shipmentToEdit ? 'แก้ไขรายการส่งสินค้า' : 'บันทึกส่งสินค้า & บันทึกลง Google Sheets'}</span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] bg-white/20 text-white font-medium">
-                  ง่าย & เร็ว
+                  Direct Live Sync
                 </span>
               </h3>
               <p className="text-xs text-blue-100">
-                ระบุจำนวนชิ้นและเลือกขนส่ง ตัดสต็อกให้อัตโนมัติทันที
+                เลือกสินค้า ระบุจำนวนชิ้น ระบุจำนวนกล่อง และเลือกขนส่ง
               </p>
             </div>
           </div>
@@ -269,7 +269,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
               >
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} (คงเหลือ {p.stockQuantity} {p.unit}) — ราคาขาย {p.sellingPrice} ฿
+                    {p.name} (คงเหลือ {p.stockQuantity} {p.unit}) — ราคา {p.sellingPrice.toLocaleString()} ฿
                   </option>
                 ))}
               </select>
@@ -277,7 +277,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
           </div>
 
           {/* 2. ส่งกี่ชิ้น (จำนวนชิ้น) */}
-          <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2.5">
+          <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-blue-950 flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 text-blue-600" />
@@ -285,17 +285,17 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
               </label>
               {currentProd && (
                 <span className="text-xs font-black text-blue-700">
-                  ยอดรวม: {(quantity * (currentProd.sellingPrice || 0)).toLocaleString()} ฿
+                  รวมมูลค่า: {productSubtotal.toLocaleString()} ฿
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <div className="flex items-center bg-white border-2 border-blue-300 rounded-xl overflow-hidden shadow-xs">
                 <button
                   type="button"
                   onClick={() => handleQuantityChange(quantity - 1)}
-                  className="px-3.5 py-2 text-slate-600 hover:bg-slate-100 font-black text-base transition"
+                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-black text-base transition"
                 >
                   -
                 </button>
@@ -305,25 +305,25 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
                   min="1"
                   value={quantity}
                   onChange={(e) => handleQuantityChange(Number(e.target.value))}
-                  className="w-20 py-2 text-center text-lg font-black text-slate-900 outline-none"
+                  className="w-16 py-1.5 text-center text-base font-black text-slate-900 outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => handleQuantityChange(quantity + 1)}
-                  className="px-3.5 py-2 text-slate-600 hover:bg-slate-100 font-black text-base transition"
+                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-black text-base transition"
                 >
                   +
                 </button>
               </div>
 
               {/* Quick Number Buttons */}
-              <div className="flex items-center gap-1.5 flex-wrap flex-1">
+              <div className="flex items-center gap-1 flex-wrap flex-1">
                 {[1, 2, 3, 5, 10].map((num) => (
                   <button
                     key={num}
                     type="button"
                     onClick={() => handleQuantityChange(num)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold transition shadow-2xs ${
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition shadow-2xs ${
                       quantity === num
                         ? 'bg-blue-600 text-white ring-2 ring-blue-400'
                         : 'bg-white text-slate-700 hover:bg-blue-100/70 border border-slate-200'
@@ -336,10 +336,69 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
             </div>
           </div>
 
-          {/* 3. เลือกขนส่ง (J&T, Shopee, Flash, etc.) */}
+          {/* 3. จำนวนกล่องที่ส่งจริงในออเดอร์นี้ */}
+          <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                <Package className="w-4 h-4 text-amber-700" />
+                <span>3. จำนวนกล่องที่ส่งจริงในออเดอร์นี้ (กล่อง)</span>
+              </label>
+              <span className="text-xs font-black text-amber-900 bg-amber-200/70 px-2 py-0.5 rounded-md">
+                {boxCount} กล่อง
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {/* Stepper (- / +) */}
+              <div className="flex items-center bg-white border-2 border-amber-300 rounded-xl overflow-hidden shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setBoxCount(Math.max(1, boxCount - 1))}
+                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-black text-base transition"
+                >
+                  -
+                </button>
+                <input
+                  id="input-shipment-box-count"
+                  type="number"
+                  min="1"
+                  value={boxCount}
+                  onChange={(e) => setBoxCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-16 py-1.5 text-center text-base font-black text-slate-900 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setBoxCount(boxCount + 1)}
+                  className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-black text-base transition"
+                >
+                  +
+                </button>
+              </div>
+
+              {/* Quick Box Buttons: 1 กล่อง, 2 กล่อง, 3 กล่อง, 4 กล่อง, 5 กล่อง */}
+              <div className="flex items-center gap-1.5 flex-wrap flex-1">
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setBoxCount(num)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shadow-2xs ${
+                      boxCount === num
+                        ? 'bg-amber-600 text-white ring-2 ring-amber-400 font-black'
+                        : 'bg-white text-slate-700 hover:bg-amber-100/70 border border-amber-200'
+                    }`}
+                  >
+                    {num} กล่อง
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 4. เลือกขนส่ง (J&T, Shopee, Flash, etc.) */}
           <div>
             <label className="block text-xs font-bold text-slate-800 mb-2">
-              3. เลือกขนส่ง
+              4. เลือกขนส่ง
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {[
@@ -370,7 +429,7 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
             </div>
           </div>
 
-          {/* 4. วันที่จัดส่ง */}
+          {/* 5. วันที่จัดส่ง */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -486,11 +545,46 @@ export const ShipmentModal: React.FC<ShipmentModalProps> = ({ isOpen, onClose, s
             )}
           </div>
 
+          {/* Status selection */}
+          <div>
+            <label className="block text-xs font-bold text-slate-800 mb-1.5">
+              สถานะรายการ
+            </label>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+              {[
+                { id: 'shipped', label: '🚚 ส่งแล้ว', color: 'bg-blue-50 text-blue-800 border-blue-300' },
+                { id: 'returned', label: '↩️ ตีกลับ', color: 'bg-rose-50 text-rose-800 border-rose-300' },
+                { id: 'preparing', label: '📦 เตรียมของ', color: 'bg-amber-50 text-amber-800 border-amber-300' },
+                { id: 'delivered', label: '✅ สำเร็จ', color: 'bg-emerald-50 text-emerald-800 border-emerald-300' },
+                { id: 'cancelled', label: '❌ ยกเลิก', color: 'bg-slate-100 text-slate-700 border-slate-300' },
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStatus(st.id as ShipmentStatus)}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold border-2 transition text-center ${
+                    status === st.id
+                      ? `${st.color} ring-2 ring-blue-400 shadow-xs font-black`
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Auto Stock Deduct Checkbox */}
-          <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="text-xs text-emerald-900 font-semibold">
-              ระบบจะตัดสต็อก {quantity} {currentProd?.unit || 'ชิ้น'} และคำนวณกำไรลงรายงาน P&L ทันที
+          <div className={`flex items-center gap-2 p-3 rounded-xl border ${
+            status === 'returned'
+              ? 'bg-rose-50 border-rose-200 text-rose-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}>
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${status === 'returned' ? 'text-rose-600' : 'text-emerald-600'}`} />
+            <span className="text-xs font-semibold">
+              {status === 'returned'
+                ? `สถานะพัสดุตีกลับ: จะบันทึก ${quantity} ${currentProd?.unit || 'ชิ้น'} (${boxCount} กล่อง) เป็นยอดตีกลับและซิงค์ Google Sheets ทันที`
+                : `ระบบจะตัดสต็อก ${quantity} ${currentProd?.unit || 'ชิ้น'} (ส่ง ${boxCount} กล่อง) และบันทึกลง Google Sheets ทันที`}
             </span>
           </div>
 

@@ -20,6 +20,7 @@ export const ShippingSlipModal: React.FC<ShippingSlipModalProps> = ({ isOpen, on
   const handleCopyText = () => {
     const text = `📦 ใบส่งสินค้า: ${shipment.shipmentNumber}\n` +
       `📅 วันที่ส่ง: ${shipment.shippingDate}\n` +
+      `📦 จำนวนกล่อง: ${shipment.boxCount || 1} กล่อง\n` +
       `👤 ผู้รับ: ${shipment.customerName} (${shipment.customerPhone || '-'})\n` +
       `📍 ที่อยู่: ${shipment.shippingAddress || '-'}\n` +
       `🚚 ขนส่ง: ${shipment.carrier} ${shipment.trackingNumber ? `(Tracking: ${shipment.trackingNumber})` : ''}\n` +
@@ -73,9 +74,14 @@ export const ShippingSlipModal: React.FC<ShippingSlipModalProps> = ({ isOpen, on
               <p className="text-xs text-slate-500 font-mono">เลขที่: {shipment.shipmentNumber}</p>
             </div>
             <div className="text-right">
-              <span className="inline-block px-2.5 py-1 bg-slate-100 rounded text-xs font-bold text-slate-800">
-                {shipment.carrier}
-              </span>
+              <div className="flex items-center gap-1.5 justify-end">
+                <span className="inline-block px-2.5 py-1 bg-amber-100 rounded-lg text-xs font-black text-amber-900 border border-amber-300">
+                  📦 {shipment.boxCount || 1} กล่อง
+                </span>
+                <span className="inline-block px-2.5 py-1 bg-slate-100 rounded-lg text-xs font-bold text-slate-800">
+                  {shipment.carrier}
+                </span>
+              </div>
               <p className="text-xs text-slate-600 mt-1 font-semibold">
                 วันที่ส่ง: {new Date(shipment.shippingDate).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' })}
               </p>

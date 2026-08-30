@@ -22,7 +22,7 @@ export interface ShipmentItem {
   unitPrice: number;
 }
 
-export type ShipmentStatus = 'pending' | 'preparing' | 'shipped' | 'delivered' | 'cancelled';
+export type ShipmentStatus = 'pending' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
 
 export interface Shipment {
   id: string;
@@ -33,9 +33,13 @@ export interface Shipment {
   shippingAddress?: string;
   items: ShipmentItem[];
   totalQuantity: number;
-  totalAmount: number;
+  boxCount?: number; // จำนวนกล่องพัสดุที่ส่งจริง (กล่อง) เช่น 1 กล่อง, 2 กล่อง
+  returnBoxCount?: number; // จำนวนกล่องตีกลับ (กล่อง)
+  productAmount?: number; // ยอดค่าสินค้า
+  shippingFee?: number; // รวมส่ง / ค่าจัดส่ง (ถ้ามี)
+  totalAmount: number; // ยอดรวมสุทธิ
   shippingDate: string; // YYYY-MM-DD
-  carrier: string; // e.g. Flash Express, Kerry, J&T, Thailand Post
+  carrier: string; // e.g. J&T Express, Shopee Xpress, Flash Express, TikTok Shop, Kerry
   trackingNumber?: string;
   status: ShipmentStatus;
   notes?: string;
@@ -94,4 +98,5 @@ export interface SyncInfo {
   spreadsheetId?: string;
   spreadsheetUrl?: string;
   errorMessage?: string;
+  isRealtimeSync?: boolean;
 }

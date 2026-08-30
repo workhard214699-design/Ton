@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode, useRef } from 'react';
 import { Product, Shipment, StockMovement, GoogleUser, SyncInfo, ShipmentStatus, Expense } from '../types';
 import { INITIAL_PRODUCTS, INITIAL_SHIPMENTS, INITIAL_MOVEMENTS, INITIAL_EXPENSES } from '../data/mockData';
 import { GoogleSheetsService } from '../services/googleSheets';
@@ -13,22 +13,22 @@ interface InventoryContextType {
   syncInfo: SyncInfo;
   isInitialLoading: boolean;
 
-  // Product Actions
-  addProduct: (product: Omit<Product, 'id' | 'lastUpdated'>) => void;
-  updateProduct: (id: string, updates: Partial<Product>) => void;
-  deleteProduct: (id: string) => void;
-  adjustStock: (productId: string, amount: number, type: 'in' | 'out' | 'adjust', reason: string) => void;
+  // Product Actions (Direct Google Sheets persistence)
+  addProduct: (product: Omit<Product, 'id' | 'lastUpdated'>) => Promise<void>;
+  updateProduct: (id: string, updates: Partial<Product>) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  adjustStock: (productId: string, amount: number, type: 'in' | 'out' | 'adjust', reason: string) => Promise<void>;
 
   // Shipment Actions
-  addShipment: (shipment: Omit<Shipment, 'id' | 'shipmentNumber' | 'createdAt'>) => void;
-  updateShipment: (id: string, updates: Partial<Shipment>) => void;
-  updateShipmentStatus: (id: string, newStatus: ShipmentStatus) => void;
-  deleteShipment: (id: string) => void;
+  addShipment: (shipment: Omit<Shipment, 'id' | 'shipmentNumber' | 'createdAt'>) => Promise<void>;
+  updateShipment: (id: string, updates: Partial<Shipment>) => Promise<void>;
+  updateShipmentStatus: (id: string, newStatus: ShipmentStatus) => Promise<void>;
+  deleteShipment: (id: string) => Promise<void>;
 
   // Expense Actions (กำไร-ขาดทุน)
-  addExpense: (expense: Omit<Expense, 'id' | 'createdAt'>) => void;
-  updateExpense: (id: string, updates: Partial<Expense>) => void;
-  deleteExpense: (id: string) => void;
+  addExpense: (expense: Omit<Expense, 'id' | 'createdAt'>) => Promise<void>;
+  updateExpense: (id: string, updates: Partial<Expense>) => Promise<void>;
+  deleteExpense: (id: string) => Promise<void>;
 
   // Category Actions
   addCategory: (categoryName: string) => void;
@@ -45,13 +45,13 @@ interface InventoryContextType {
 }
 
 const STORAGE_KEYS = {
-  PRODUCTS: 'inv_products_v5',
-  SHIPMENTS: 'inv_shipments_v5',
-  MOVEMENTS: 'inv_movements_v5',
-  EXPENSES: 'inv_expenses_v5',
-  USER: 'inv_google_user_v1',
-  SYNC: 'inv_sync_info_v1',
-  CATEGORIES: 'inv_categories_v5',
+  PRODUCTS: 'inv_products_v6',
+  SHIPMENTS: 'inv_shipments_v6',
+  MOVEMENTS: 'inv_movements_v6',
+  EXPENSES: 'inv_expenses_v6',
+  USER: 'inv_google_user_v2',
+  SYNC: 'inv_sync_info_v2',
+  CATEGORIES: 'inv_categories_v6',
 };
 
 const InventoryContext = createContext<InventoryContextType | undefined>(undefined);
@@ -100,6 +100,12 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
 
   const [isInitialLoading, setIsInitialLoading] = useState(false);
 
+  // Ref to hold current state values for async operations
+  const stateRef = useRef({ products, shipments, movements, expenses, user, syncInfo });
+  useEffect(() => {
+    stateRef.current = { products, shipments, movements, expenses, user, syncInfo };
+  }, [products, shipments, movements, expenses, user, syncInfo]);
+
   // Persist to local storage
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
@@ -133,8 +139,86 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
     localStorage.setItem(STORAGE_KEYS.SYNC, JSON.stringify(syncInfo));
   }, [syncInfo]);
 
-  // Product Methods
-  const addProduct = (prodData: Omit<Product, 'id' | 'lastUpdated'>) => {
+  /**
+   * Helper: Push current latest state directly to Google Sheets
+   */
+  const triggerDirectSheetsSync = useCallback(async (
+    customProds?: Product[],
+    customShips?: Shipment[],
+    customMovs?: StockMovement[],
+    customExps?: Expense[]
+  ) => {
+    const { user: currentUser, syncInfo: currentSync } = stateRef.current;
+    if (!currentUser?.accessToken || !currentSync.spreadsheetId) {
+      return;
+    }
+
+    const prodsToSend = customProds || stateRef.current.products;
+    const shipsToSend = customShips || stateRef.current.shipments;
+    const movsToSend = customMovs || stateRef.current.movements;
+    const expsToSend = customExps || stateRef.current.expenses;
+
+    try {
+      setSyncInfo((prev) => ({ ...prev, status: 'syncing' }));
+      await GoogleSheetsService.syncAllToGoogleSheet(
+        currentSync.spreadsheetId,
+        currentUser.accessToken,
+        prodsToSend,
+        shipsToSend,
+        movsToSend,
+        expsToSend
+      );
+
+      setSyncInfo((prev) => ({
+        ...prev,
+        status: 'synced',
+        lastSyncedAt: new Date().toLocaleTimeString('th-TH'),
+        errorMessage: undefined,
+      }));
+    } catch (err: any) {
+      console.error('Direct Google Sheets sync error:', err);
+      setSyncInfo((prev) => ({
+        ...prev,
+        status: 'error',
+        errorMessage: err.message || 'บันทึกลง Google Sheets ไม่สำเร็จ',
+      }));
+    }
+  }, []);
+
+  // Fetch directly from Google Sheets if user already connected
+  useEffect(() => {
+    if (user?.accessToken && syncInfo.spreadsheetId && syncInfo.status !== 'syncing') {
+      // Pull latest from sheet
+      GoogleSheetsService.fetchAllFromGoogleSheet(syncInfo.spreadsheetId, user.accessToken)
+        .then((data) => {
+          if (data.products.length > 0) {
+            setProducts(data.products);
+            const cats = Array.from(new Set(data.products.map((p) => p.category).filter(Boolean)));
+            if (cats.length > 0) setCategories(cats);
+          }
+          if (data.shipments.length > 0) {
+            setShipments(data.shipments);
+          }
+          if (data.movements.length > 0) {
+            setMovements(data.movements);
+          }
+          if (data.expenses.length > 0) {
+            setExpenses(data.expenses);
+          }
+          setSyncInfo((prev) => ({
+            ...prev,
+            status: 'synced',
+            lastSyncedAt: new Date().toLocaleTimeString('th-TH'),
+          }));
+        })
+        .catch((e) => {
+          console.warn('Initial fetch from sheets failed, keeping cached data:', e);
+        });
+    }
+  }, []);
+
+  // Product CRUD Methods
+  const addProduct = async (prodData: Omit<Product, 'id' | 'lastUpdated'>) => {
     const newId = `prod-${Date.now()}`;
     const newProduct: Product = {
       ...prodData,
@@ -142,8 +226,10 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
       lastUpdated: new Date().toISOString(),
     };
 
-    setProducts((prev) => [newProduct, ...prev]);
+    const updatedProducts = [newProduct, ...products];
+    setProducts(updatedProducts);
 
+    let updatedMovements = movements;
     // Record movement for initial stock
     if (prodData.stockQuantity > 0) {
       const newMovement: StockMovement = {
@@ -158,178 +244,289 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
         reason: 'เพิ่มสินค้าใหม่เข้าสู่ระบบ',
         recordedBy: user?.name || 'ผู้ดูแลระบบ',
       };
-      setMovements((prev) => [newMovement, ...prev]);
+      updatedMovements = [newMovement, ...movements];
+      setMovements(updatedMovements);
     }
 
     if (prodData.category && !categories.includes(prodData.category)) {
       setCategories((prev) => [...prev, prodData.category]);
     }
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(updatedProducts, undefined, updatedMovements, undefined);
   };
 
-  const updateProduct = (id: string, updates: Partial<Product>) => {
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          return {
-            ...p,
-            ...updates,
-            lastUpdated: new Date().toISOString(),
-          };
+  const updateProduct = async (id: string, updates: Partial<Product>) => {
+    const updatedProducts = products.map((p) => {
+      if (p.id === id) {
+        return {
+          ...p,
+          ...updates,
+          lastUpdated: new Date().toISOString(),
+        };
+      }
+      return p;
+    });
+
+    setProducts(updatedProducts);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(updatedProducts, undefined, undefined, undefined);
+  };
+
+  const deleteProduct = async (id: string) => {
+    const updatedProducts = products.filter((p) => p.id !== id);
+    setProducts(updatedProducts);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(updatedProducts, undefined, undefined, undefined);
+  };
+
+  const adjustStock = async (productId: string, amount: number, type: 'in' | 'out' | 'adjust', reason: string) => {
+    let newMovement: StockMovement | null = null;
+
+    const updatedProducts = products.map((p) => {
+      if (p.id === productId) {
+        let newQuantity = p.stockQuantity;
+        let qtyChange = amount;
+
+        if (type === 'in') {
+          newQuantity = p.stockQuantity + Math.abs(amount);
+          qtyChange = Math.abs(amount);
+        } else if (type === 'out') {
+          newQuantity = Math.max(0, p.stockQuantity - Math.abs(amount));
+          qtyChange = -Math.abs(amount);
+        } else if (type === 'adjust') {
+          newQuantity = Math.max(0, amount);
+          qtyChange = newQuantity - p.stockQuantity;
         }
-        return p;
-      })
-    );
-  };
 
-  const deleteProduct = (id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-  };
+        // Record movement
+        newMovement = {
+          id: `mov-${Date.now()}`,
+          date: new Date().toISOString(),
+          type,
+          productId: p.id,
+          sku: p.sku,
+          productName: p.name,
+          quantityChange: qtyChange,
+          stockAfter: newQuantity,
+          reason: reason || (type === 'in' ? 'รับสินค้าเข้าสต็อก' : type === 'out' ? 'เบิกสินค้าออก' : 'ปรับยอดตรวจนับ'),
+          recordedBy: user?.name || 'ผู้ดูแลระบบ',
+        };
 
-  const adjustStock = (productId: string, amount: number, type: 'in' | 'out' | 'adjust', reason: string) => {
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === productId) {
-          let newQuantity = p.stockQuantity;
-          let qtyChange = amount;
+        return {
+          ...p,
+          stockQuantity: newQuantity,
+          lastUpdated: new Date().toISOString(),
+        };
+      }
+      return p;
+    });
 
-          if (type === 'in') {
-            newQuantity = p.stockQuantity + Math.abs(amount);
-            qtyChange = Math.abs(amount);
-          } else if (type === 'out') {
-            newQuantity = Math.max(0, p.stockQuantity - Math.abs(amount));
-            qtyChange = -Math.abs(amount);
-          } else if (type === 'adjust') {
-            newQuantity = Math.max(0, amount);
-            qtyChange = newQuantity - p.stockQuantity;
-          }
+    setProducts(updatedProducts);
 
-          // Record movement
-          const newMovement: StockMovement = {
-            id: `mov-${Date.now()}`,
-            date: new Date().toISOString(),
-            type,
-            productId: p.id,
-            sku: p.sku,
-            productName: p.name,
-            quantityChange: qtyChange,
-            stockAfter: newQuantity,
-            reason: reason || (type === 'in' ? 'รับสินค้าเข้าสต็อก' : type === 'out' ? 'เบิกสินค้าออก' : 'ปรับยอดตรวจนับ'),
-            recordedBy: user?.name || 'ผู้ดูแลระบบ',
-          };
-          setMovements((prevM) => [newMovement, ...prevM]);
+    let updatedMovements = movements;
+    if (newMovement) {
+      updatedMovements = [newMovement, ...movements];
+      setMovements(updatedMovements);
+    }
 
-          return {
-            ...p,
-            stockQuantity: newQuantity,
-            lastUpdated: new Date().toISOString(),
-          };
-        }
-        return p;
-      })
-    );
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(updatedProducts, undefined, updatedMovements, undefined);
   };
 
   // Shipment Methods
-  const addShipment = (shipmentData: Omit<Shipment, 'id' | 'shipmentNumber' | 'createdAt'>) => {
+  const addShipment = async (shipmentData: Omit<Shipment, 'id' | 'shipmentNumber' | 'createdAt'>) => {
     const timestamp = Date.now();
     const count = shipments.length + 1;
     const shipmentNumber = `SH-${new Date().getFullYear()}-${String(count).padStart(4, '0')}`;
     const newId = `ship-${timestamp}`;
 
+    const prodAmount = shipmentData.productAmount !== undefined
+      ? shipmentData.productAmount
+      : shipmentData.items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
+    const boxCount = shipmentData.boxCount !== undefined ? Math.max(1, shipmentData.boxCount) : 1;
+    const shippingFee = shipmentData.shippingFee || 0;
+    const totalAmount = shipmentData.totalAmount || prodAmount;
+
     const newShipment: Shipment = {
       ...shipmentData,
       id: newId,
       shipmentNumber,
+      boxCount,
+      productAmount: prodAmount,
+      shippingFee,
+      totalAmount,
       createdAt: new Date().toISOString(),
     };
 
-    setShipments((prev) => [newShipment, ...prev]);
+    const updatedShipments = [newShipment, ...shipments];
+    setShipments(updatedShipments);
 
-    // If stock deduction is enabled and status is preparing or shipped
+    let updatedProducts = products;
+    let updatedMovements = movements;
+
+    // If stock deduction is enabled
     if (newShipment.isStockDeducted) {
-      // Deduct items from stock
-      newShipment.items.forEach((item) => {
-        setProducts((prevProds) =>
-          prevProds.map((prod) => {
-            if (prod.id === item.productId) {
-              const newQty = Math.max(0, prod.stockQuantity - item.quantity);
-              
-              // Movement log
-              const newMovement: StockMovement = {
-                id: `mov-${Date.now()}-${item.productId}`,
+      const newMovementsToAdd: StockMovement[] = [];
+
+      updatedProducts = products.map((prod) => {
+        const item = newShipment.items.find((it) => it.productId === prod.id || it.sku === prod.sku);
+        if (item) {
+          const newQty = Math.max(0, prod.stockQuantity - item.quantity);
+          newMovementsToAdd.push({
+            id: `mov-${Date.now()}-${prod.id}`,
+            date: new Date().toISOString(),
+            type: 'shipment',
+            productId: prod.id,
+            sku: prod.sku,
+            productName: prod.name,
+            quantityChange: -item.quantity,
+            stockAfter: newQty,
+            reason: `ตัดสต็อกอัตโนมัติจากใบส่งของ ${shipmentNumber} (${newShipment.customerName})`,
+            referenceId: newId,
+            recordedBy: user?.name || 'ระบบอัตโนมัติ',
+          });
+          return {
+            ...prod,
+            stockQuantity: newQty,
+            lastUpdated: new Date().toISOString(),
+          };
+        }
+        return prod;
+      });
+
+      setProducts(updatedProducts);
+      if (newMovementsToAdd.length > 0) {
+        updatedMovements = [...newMovementsToAdd, ...movements];
+        setMovements(updatedMovements);
+      }
+    }
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(updatedProducts, updatedShipments, updatedMovements, undefined);
+  };
+
+  const updateShipment = async (id: string, updates: Partial<Shipment>) => {
+    const updatedShipments = shipments.map((s) => (s.id === id ? { ...s, ...updates } : s));
+    setShipments(updatedShipments);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(undefined, updatedShipments, undefined, undefined);
+  };
+
+  const updateShipmentStatus = async (id: string, newStatus: ShipmentStatus) => {
+    let updatedProducts = products;
+    let updatedMovements = movements;
+
+    const updatedShipments = shipments.map((s) => {
+      if (s.id === id) {
+        // If status becomes returned or cancelled and stock was deducted, return stock back
+        if ((newStatus === 'returned' || newStatus === 'cancelled') && s.isStockDeducted) {
+          s.items.forEach((item) => {
+            const p = updatedProducts.find((x) => x.id === item.productId);
+            if (p) {
+              const newQ = p.stockQuantity + item.quantity;
+              updatedProducts = updatedProducts.map((prod) =>
+                prod.id === p.id ? { ...prod, stockQuantity: newQ, lastUpdated: new Date().toISOString() } : prod
+              );
+              const m: StockMovement = {
+                id: `mov-${Date.now()}-${p.id}`,
                 date: new Date().toISOString(),
-                type: 'shipment',
-                productId: prod.id,
-                sku: prod.sku,
-                productName: prod.name,
-                quantityChange: -item.quantity,
-                stockAfter: newQty,
-                reason: `ตัดสต็อกอัตโนมัติจากใบส่งของ ${shipmentNumber} (${newShipment.customerName})`,
-                referenceId: newId,
+                type: 'in',
+                productId: p.id,
+                sku: p.sku,
+                productName: p.name,
+                quantityChange: item.quantity,
+                stockAfter: newQ,
+                reason: `พัสดุตีกลับ คืนสต็อกสินค้าจากเลขที่ ${s.shipmentNumber}`,
+                referenceId: s.id,
                 recordedBy: user?.name || 'ระบบอัตโนมัติ',
               };
-              setMovements((prevM) => [newMovement, ...prevM]);
-
-              return {
-                ...prod,
-                stockQuantity: newQty,
-                lastUpdated: new Date().toISOString(),
-              };
+              updatedMovements = [m, ...updatedMovements];
             }
-            return prod;
-          })
-        );
-      });
-    }
-  };
-
-  const updateShipment = (id: string, updates: Partial<Shipment>) => {
-    setShipments((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, ...updates } : s))
-    );
-  };
-
-  const updateShipmentStatus = (id: string, newStatus: ShipmentStatus) => {
-    setShipments((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          // If status becomes shipped and stock wasn't deducted yet
-          if ((newStatus === 'shipped' || newStatus === 'delivered') && !s.isStockDeducted) {
-            // Trigger deduction
-            s.items.forEach((item) => {
-              adjustStock(item.productId, item.quantity, 'out', `ส่งสินค้า ${s.shipmentNumber}`);
-            });
-            return { ...s, status: newStatus, isStockDeducted: true };
-          }
-          return { ...s, status: newStatus };
+          });
+          return { ...s, status: newStatus, isStockDeducted: false };
         }
-        return s;
-      })
-    );
+
+        // If status becomes shipped and stock wasn't deducted yet
+        if ((newStatus === 'shipped' || newStatus === 'delivered') && !s.isStockDeducted) {
+          // Trigger deduction
+          s.items.forEach((item) => {
+            const p = updatedProducts.find((x) => x.id === item.productId);
+            if (p) {
+              const newQ = Math.max(0, p.stockQuantity - item.quantity);
+              updatedProducts = updatedProducts.map((prod) =>
+                prod.id === p.id ? { ...prod, stockQuantity: newQ, lastUpdated: new Date().toISOString() } : prod
+              );
+              const m: StockMovement = {
+                id: `mov-${Date.now()}-${p.id}`,
+                date: new Date().toISOString(),
+                type: 'shipment',
+                productId: p.id,
+                sku: p.sku,
+                productName: p.name,
+                quantityChange: -item.quantity,
+                stockAfter: newQ,
+                reason: `ส่งสินค้า ${s.shipmentNumber}`,
+                referenceId: s.id,
+                recordedBy: user?.name || 'ระบบอัตโนมัติ',
+              };
+              updatedMovements = [m, ...updatedMovements];
+            }
+          });
+          return { ...s, status: newStatus, isStockDeducted: true };
+        }
+        return { ...s, status: newStatus };
+      }
+      return s;
+    });
+
+    setShipments(updatedShipments);
+    setProducts(updatedProducts);
+    setMovements(updatedMovements);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(updatedProducts, updatedShipments, updatedMovements, undefined);
   };
 
-  const deleteShipment = (id: string) => {
-    setShipments((prev) => prev.filter((s) => s.id !== id));
+  const deleteShipment = async (id: string) => {
+    const updatedShipments = shipments.filter((s) => s.id !== id);
+    setShipments(updatedShipments);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(undefined, updatedShipments, undefined, undefined);
   };
 
-  // Expense Methods (บันทึกรายจ่าย & คำนวณกำไร-ขาดทุน)
-  const addExpense = (expenseData: Omit<Expense, 'id' | 'createdAt'>) => {
+  // Expense Methods
+  const addExpense = async (expenseData: Omit<Expense, 'id' | 'createdAt'>) => {
     const newExpense: Expense = {
       ...expenseData,
       id: `exp-${Date.now()}`,
       createdAt: new Date().toISOString(),
     };
-    setExpenses((prev) => [newExpense, ...prev]);
+    const updatedExpenses = [newExpense, ...expenses];
+    setExpenses(updatedExpenses);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(undefined, undefined, undefined, updatedExpenses);
   };
 
-  const updateExpense = (id: string, updates: Partial<Expense>) => {
-    setExpenses((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, ...updates } : e))
-    );
+  const updateExpense = async (id: string, updates: Partial<Expense>) => {
+    const updatedExpenses = expenses.map((e) => (e.id === id ? { ...e, ...updates } : e));
+    setExpenses(updatedExpenses);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(undefined, undefined, undefined, updatedExpenses);
   };
 
-  const deleteExpense = (id: string) => {
-    setExpenses((prev) => prev.filter((e) => e.id !== id));
+  const deleteExpense = async (id: string) => {
+    const updatedExpenses = expenses.filter((e) => e.id !== id);
+    setExpenses(updatedExpenses);
+
+    // Direct write to Google Sheets
+    await triggerDirectSheetsSync(undefined, undefined, undefined, updatedExpenses);
   };
 
   const addCategory = (categoryName: string) => {
@@ -339,7 +536,7 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
     }
   };
 
-  // Google Sheets Authentication & Sync
+  // Google Sheets Authentication & Direct Connect
   const loginWithGoogle = async () => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
     setIsInitialLoading(true);
@@ -347,12 +544,10 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
     try {
       let accessToken = '';
       if (!clientId) {
-        // Fallback for immediate preview if client id is not yet configured
-        // Provide user friendly prompt or fallback demo account
-        console.warn('VITE_GOOGLE_CLIENT_ID not found, using simulation mode');
+        console.warn('VITE_GOOGLE_CLIENT_ID not found, connecting in preview simulation mode');
         const mockUser: GoogleUser = {
           email: 'workhard214699@gmail.com',
-          name: 'Purivat M. (Google Account)',
+          name: 'Purivat M. (Google Drive/Sheets)',
           picture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
           sub: 'google-user-001',
         };
@@ -361,6 +556,8 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
           status: 'synced',
           lastSyncedAt: new Date().toLocaleTimeString('th-TH'),
           spreadsheetUrl: 'https://docs.google.com/spreadsheets',
+          spreadsheetId: 'demo-live-sheet',
+          isRealtimeSync: true,
         });
         setIsInitialLoading(false);
         return;
@@ -379,16 +576,39 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
         spreadsheetId: sheet.id,
         spreadsheetUrl: sheet.url,
         lastSyncedAt: new Date().toLocaleTimeString('th-TH'),
+        isRealtimeSync: true,
       });
 
-      // Initial push of current data
-      await GoogleSheetsService.syncAllToGoogleSheet(
-        sheet.id,
-        accessToken,
-        products,
-        shipments,
-        movements
-      );
+      // Try pulling live data first; if sheet is empty, push existing data
+      try {
+        const cloudData = await GoogleSheetsService.fetchAllFromGoogleSheet(sheet.id, accessToken);
+        if (cloudData.products.length > 0) {
+          setProducts(cloudData.products);
+          setShipments(cloudData.shipments);
+          setMovements(cloudData.movements);
+          setExpenses(cloudData.expenses);
+        } else {
+          // Push initial data
+          await GoogleSheetsService.syncAllToGoogleSheet(
+            sheet.id,
+            accessToken,
+            products,
+            shipments,
+            movements,
+            expenses
+          );
+        }
+      } catch (err) {
+        // Push initial data if pull failed
+        await GoogleSheetsService.syncAllToGoogleSheet(
+          sheet.id,
+          accessToken,
+          products,
+          shipments,
+          movements,
+          expenses
+        );
+      }
     } catch (err: any) {
       console.error('Google Sign-in error:', err);
       setSyncInfo((prev) => ({
@@ -426,16 +646,22 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
           user.accessToken,
           products,
           shipments,
-          movements
+          movements,
+          expenses
         );
       } else {
         const cloudData = await GoogleSheetsService.fetchAllFromGoogleSheet(
           syncInfo.spreadsheetId,
           user.accessToken
         );
-        if (cloudData.products.length > 0) setProducts(cloudData.products);
+        if (cloudData.products.length > 0) {
+          setProducts(cloudData.products);
+          const cats = Array.from(new Set(cloudData.products.map((p) => p.category).filter(Boolean)));
+          if (cats.length > 0) setCategories(cats);
+        }
         if (cloudData.shipments.length > 0) setShipments(cloudData.shipments);
         if (cloudData.movements.length > 0) setMovements(cloudData.movements);
+        if (cloudData.expenses.length > 0) setExpenses(cloudData.expenses);
       }
 
       setSyncInfo((prev) => ({
@@ -449,7 +675,7 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
       setSyncInfo((prev) => ({
         ...prev,
         status: 'error',
-        errorMessage: err.message || 'เกิดข้อผิดพลาดในการซิงค์ข้อมูล',
+        errorMessage: err.message || 'ซิงค์ข้อมูลล้มเหลว',
       }));
     }
   };
@@ -464,6 +690,9 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
       localStorage.setItem(STORAGE_KEYS.SHIPMENTS, JSON.stringify([]));
       localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify([]));
       localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify([]));
+
+      // Also clear in Google Sheets if connected
+      triggerDirectSheetsSync([], [], [], []);
     }
   };
 
@@ -473,88 +702,56 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
       setShipments(INITIAL_SHIPMENTS);
       setMovements(INITIAL_MOVEMENTS);
       setExpenses(INITIAL_EXPENSES);
+      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
+      localStorage.setItem(STORAGE_KEYS.SHIPMENTS, JSON.stringify(INITIAL_SHIPMENTS));
+      localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify(INITIAL_MOVEMENTS));
+      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(INITIAL_EXPENSES));
+
+      // Push to Google Sheets
+      triggerDirectSheetsSync(INITIAL_PRODUCTS, INITIAL_SHIPMENTS, INITIAL_MOVEMENTS, INITIAL_EXPENSES);
     }
   };
 
   const exportDataAsCSV = (type: 'products' | 'shipments' | 'movements' | 'expenses' | 'profit_loss') => {
-    let csvContent = '\uFEFF'; // UTF-8 BOM for Excel Thai language support
+    let headers: string[] = [];
+    let rows: (string | number)[][] = [];
+    let filename = `inventory_${type}_${new Date().toISOString().split('T')[0]}.csv`;
 
     if (type === 'products') {
-      csvContent += 'รหัสสินค้า,SKU,ชื่อสินค้า,หมวดหมู่,คงเหลือ,จุดเตือน,หน่วยนับ,ราคาทุน,ราคาขาย,มูลค่าคงเหลือ,อัปเดตล่าสุด\n';
-      products.forEach((p) => {
-        csvContent += `"${p.id}","${p.sku}","${p.name.replace(/"/g, '""')}","${p.category}",${p.stockQuantity},${p.minStockThreshold},"${p.unit}",${p.costPrice},${p.sellingPrice},${p.stockQuantity * p.costPrice},"${p.lastUpdated}"\n`;
-      });
+      headers = ['ID', 'SKU', 'Product Name', 'Category', 'Stock Qty', 'Min Threshold', 'Unit', 'Cost Price', 'Selling Price', 'Last Updated'];
+      rows = products.map((p) => [p.id, p.sku, p.name, p.category, p.stockQuantity, p.minStockThreshold, p.unit, p.costPrice, p.sellingPrice, p.lastUpdated]);
     } else if (type === 'shipments') {
-      csvContent += 'เลขที่จัดส่ง,เลขที่คำสั่งซื้อ,ชื่อลูกค้า,เบอร์โทร,วันที่ส่ง,จำนวนรวม,ยอดเงินรวม,ขนส่ง,เลขพัสดุ,สถานะ,ตัดสต็อกแล้ว,ที่อยู่\n';
-      shipments.forEach((s) => {
-        csvContent += `"${s.shipmentNumber}","${s.orderNumber || ''}","${s.customerName}","${s.customerPhone || ''}","${s.shippingDate}",${s.totalQuantity},${s.totalAmount},"${s.carrier}","${s.trackingNumber || ''}","${s.status}","${s.isStockDeducted ? 'ใช่' : 'ไม่ใช่'}","${(s.shippingAddress || '').replace(/"/g, '""')}"\n`;
-      });
+      headers = ['Shipment No', 'Order No', 'Customer Name', 'Shipping Date', 'Carrier', 'Items Qty', 'Product Amount', 'Shipping Fee', 'Total Amount', 'Status', 'Notes'];
+      rows = shipments.map((s) => [
+        s.shipmentNumber,
+        s.orderNumber || '',
+        s.customerName,
+        s.shippingDate,
+        s.carrier,
+        s.totalQuantity,
+        s.productAmount || (s.totalAmount - (s.shippingFee || 0)),
+        s.shippingFee || 0,
+        s.totalAmount,
+        s.status,
+        s.notes || '',
+      ]);
+    } else if (type === 'movements') {
+      headers = ['Date', 'Type', 'Product Name', 'SKU', 'Quantity Change', 'Stock After', 'Reason', 'Recorded By'];
+      rows = movements.map((m) => [m.date, m.type, m.productName, m.sku, m.quantityChange, m.stockAfter, m.reason, m.recordedBy]);
     } else if (type === 'expenses') {
-      csvContent += 'รหัสค่าใช้จ่าย,วันที่,หมวดหมู่,รายการค่าใช้จ่าย,จำนวนเงิน (บาท),ผู้บันทึก,หมายเหตุ\n';
-      expenses.forEach((e) => {
-        const catMap: Record<string, string> = {
-          shipping: 'ค่าขนส่งสินค้า',
-          packaging: 'ค่ากล่อง/แพ็คเกจ',
-          marketing: 'ค่าโฆษณา/การตลาด',
-          operational: 'ค่าบริหารจัดการ',
-          other: 'ค่าใช้จ่ายอื่นๆ',
-        };
-        csvContent += `"${e.id}","${e.date}","${catMap[e.category] || e.category}","${e.title.replace(/"/g, '""')}",${e.amount},"${e.recordedBy}","${(e.notes || '').replace(/"/g, '""')}"\n`;
-      });
-    } else if (type === 'profit_loss') {
-      // Calculate financial summary
-      const totalRevenue = shipments
-        .filter((s) => s.status !== 'cancelled')
-        .reduce((sum, s) => sum + s.totalAmount, 0);
-
-      // Cost of goods sold
-      let totalCogs = 0;
-      shipments
-        .filter((s) => s.status !== 'cancelled')
-        .forEach((s) => {
-          s.items.forEach((item) => {
-            const prod = products.find((p) => p.id === item.productId || p.sku === item.sku);
-            const cost = prod ? prod.costPrice : 0;
-            totalCogs += cost * item.quantity;
-          });
-        });
-
-      const grossProfit = totalRevenue - totalCogs;
-      const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
-      const netProfit = grossProfit - totalExpenses;
-
-      csvContent += 'รายงานงบกำไร-ขาดทุน (P&L Financial Statement)\n';
-      csvContent += `วันที่ออกรายงาน,${new Date().toLocaleDateString('th-TH')}\n\n`;
-      csvContent += 'หมวดหมู่ทางการเงิน,จำนวนเงิน (บาท),สัดส่วน (%)\n';
-      csvContent += `รายได้จากการขาย (Total Revenue),${totalRevenue},100%\n`;
-      csvContent += `ต้นทุนสินค้าที่ขาย (COGS),${totalCogs},${totalRevenue > 0 ? ((totalCogs / totalRevenue) * 100).toFixed(1) : 0}%\n`;
-      csvContent += `กำไรขั้นต้น (Gross Profit),${grossProfit},${totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100).toFixed(1) : 0}%\n`;
-      csvContent += `ค่าใช้จ่ายในการดำเนินงาน (Expenses),${totalExpenses},${totalRevenue > 0 ? ((totalExpenses / totalRevenue) * 100).toFixed(1) : 0}%\n`;
-      csvContent += `กำไรสุทธิ (Net Profit / Loss),${netProfit},${totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : 0}%\n\n`;
-
-      csvContent += 'รายละเอียดรายได้ตามใบส่งสินค้า:\n';
-      csvContent += 'เลขที่ใบส่ง,วันที่,ลูกค้า,ยอดขาย,ต้นทุนสินค้า,กำไรขั้นต้น\n';
-      shipments.filter((s) => s.status !== 'cancelled').forEach((s) => {
-        let orderCost = 0;
-        s.items.forEach((it) => {
-          const prod = products.find((p) => p.id === it.productId || p.sku === it.sku);
-          orderCost += (prod?.costPrice || 0) * it.quantity;
-        });
-        const orderProfit = s.totalAmount - orderCost;
-        csvContent += `"${s.shipmentNumber}","${s.shippingDate}","${s.customerName}",${s.totalAmount},${orderCost},${orderProfit}\n`;
-      });
-    } else {
-      csvContent += 'รหัสรายการ,วันที่,ประเภท,รหัสสินค้า,SKU,ชื่อสินค้า,จำนวนเปลี่ยนแปลง,คงเหลือหลังทำรายการ,เหตุผล,ผู้บันทึก\n';
-      movements.forEach((m) => {
-        csvContent += `"${m.id}","${m.date}","${m.type}","${m.productId}","${m.sku}","${m.productName.replace(/"/g, '""')}",${m.quantityChange},${m.stockAfter},"${(m.reason || '').replace(/"/g, '""')}","${m.recordedBy}"\n`;
-      });
+      headers = ['Date', 'Category', 'Title', 'Amount', 'Platform', 'Campaign', 'Notes', 'Recorded By'];
+      rows = expenses.map((e) => [e.date, e.category, e.title, e.amount, e.adPlatform || '', e.adCampaign || '', e.notes || '', e.recordedBy]);
     }
+
+    const csvContent =
+      '\uFEFF' +
+      [headers.join(','), ...rows.map((row) => row.map((val) => `"${String(val).replace(/"/g, '""')}"`).join(','))].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `รายงาน_${type}_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', filename);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
