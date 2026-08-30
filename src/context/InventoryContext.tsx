@@ -39,18 +39,19 @@ interface InventoryContextType {
   syncWithGoogleSheets: (forceDirection?: 'push' | 'pull') => Promise<void>;
 
   // Data helpers
+  clearAllData: () => void;
   resetToSampleData: () => void;
   exportDataAsCSV: (type: 'products' | 'shipments' | 'movements' | 'expenses' | 'profit_loss') => void;
 }
 
 const STORAGE_KEYS = {
-  PRODUCTS: 'inv_products_v3',
-  SHIPMENTS: 'inv_shipments_v3',
-  MOVEMENTS: 'inv_movements_v3',
-  EXPENSES: 'inv_expenses_v1',
+  PRODUCTS: 'inv_products_v5',
+  SHIPMENTS: 'inv_shipments_v5',
+  MOVEMENTS: 'inv_movements_v5',
+  EXPENSES: 'inv_expenses_v5',
   USER: 'inv_google_user_v1',
   SYNC: 'inv_sync_info_v1',
-  CATEGORIES: 'inv_categories_v3',
+  CATEGORIES: 'inv_categories_v5',
 };
 
 const InventoryContext = createContext<InventoryContextType | undefined>(undefined);
@@ -453,6 +454,19 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
     }
   };
 
+  const clearAllData = () => {
+    if (window.confirm('คุณต้องการลบข้อมูลทั้งหมดในระบบ (สินค้า, รายการส่ง, ประวัติสต็อก, ค่าใช้จ่าย) ใช่หรือไม่?')) {
+      setProducts([]);
+      setShipments([]);
+      setMovements([]);
+      setExpenses([]);
+      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.SHIPMENTS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.MOVEMENTS, JSON.stringify([]));
+      localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify([]));
+    }
+  };
+
   const resetToSampleData = () => {
     if (window.confirm('คุณต้องการรีเซ็ตข้อมูลเป็นชุดตัวอย่างเริ่มต้นใช่หรือไม่?')) {
       setProducts(INITIAL_PRODUCTS);
@@ -572,6 +586,7 @@ export const InventoryProvider: React.FC<{ children: ReactNode }> = ({ children 
         loginWithGoogle,
         logoutGoogle,
         syncWithGoogleSheets,
+        clearAllData,
         resetToSampleData,
         exportDataAsCSV,
       }}

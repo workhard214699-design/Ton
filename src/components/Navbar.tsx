@@ -17,7 +17,9 @@ import {
   X,
   Sparkles,
   Download,
-  DollarSign
+  DollarSign,
+  Trash2,
+  RotateCcw
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
 
@@ -28,7 +30,7 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenSyncModal }) => {
-  const { user, syncInfo, loginWithGoogle, logoutGoogle, syncWithGoogleSheets, exportDataAsCSV } = useInventory();
+  const { user, syncInfo, loginWithGoogle, logoutGoogle, syncWithGoogleSheets, exportDataAsCSV, clearAllData, resetToSampleData } = useInventory();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
 
@@ -174,6 +176,17 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, onOpenS
                       >
                         <Download className="w-4 h-4 text-blue-600" />
                         <span>ดาวน์โหลดไฟล์ CSV สต็อก</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          setUserDropdownOpen(false);
+                          clearAllData();
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 rounded-lg text-left font-medium"
+                      >
+                        <Trash2 className="w-4 h-4 text-rose-600" />
+                        <span>ลบข้อมูลทั้งหมดในระบบ</span>
                       </button>
                     </div>
 
