@@ -1,0 +1,6 @@
+{
+  "name": "ระบบจัดการสต็อกสินค้า",
+  "description": "ระบบจัดการสต็อกสินค้า ติดตามการจัดส่ง และรายงานสินค้าคงเหลือ รองรับการซิงค์ข้อมูลผ่าน Google Sheets",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
